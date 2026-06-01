@@ -24,7 +24,17 @@ const PostmortemSchema = z.object({
   new_patterns: z.array(
     z.object({
       pattern_type: z.enum(["like", "dislike"]),
-      pattern: z.string().min(4).max(PATTERN_MAX_CHARS),
+      // Truncate-on-overflow rather than reject: a few overlong patterns must
+      // never discard a multi-minute Sonnet run. The prompt still asks for
+      // ≤PATTERN_MAX_CHARS; this just degrades gracefully when the model ignores it.
+      pattern: z
+        .string()
+        .min(4)
+        .transform((s) =>
+          s.length > PATTERN_MAX_CHARS
+            ? `${s.slice(0, PATTERN_MAX_CHARS - 1).trimEnd()}…`
+            : s,
+        ),
       confidence: z.number().int().min(1).max(20),
     }),
   ),
