@@ -1,7 +1,7 @@
 # Design System — Niche Pipeline
 
 ## Product Context
-- **What this is:** Single-user dashboard for a daily small-business idea agent. Three Claude Cloud Routines write ideas, research, and plans to Supabase; the user reviews each idea and decides whether to pursue.
+- **What this is:** Single-user dashboard for a daily small-business idea agent. A local worker runs the AI routines (generate, research, validate, plan, post-mortem, score, trend-scan) on the Claude Max plan and writes to Supabase; the user reviews, scores, and converges on one idea to actually build.
 - **Who it's for:** One user (the owner). Not multi-tenant. Not customer-facing.
 - **Space/industry:** Personal AI tool / hobby builder workflow.
 - **Project type:** Daily-ritual single-page web app.
@@ -125,3 +125,4 @@ Idea titles use **serif**. Tab labels, buttons, body, and form inputs use **sans
 | 2026-05-21 | Cost card uses Instrument Serif for the dollar amount (deliberate exception to "numeric = mono") | The cost-savings number is editorial display, not routine metadata. Per /plan-design-review D4, this surface earns serif treatment because it celebrates the worker pivot's architectural win. Mono stays the default for all other numeric data (run IDs, durations, status, dates). |
 | 2026-05-21 | Custom CSS checkboxes for the In Progress tab (not native, not Unicode) | Native browser checkboxes fight the warm palette; Unicode loses tap affordance. Custom checkbox uses --border outline + --accent fill + accent checkmark glyph, with explicit ARIA wiring and 44px tap padding. Honors "typography and whitespace carry the design" without sacrificing affordance. |
 | 2026-05-21 | One-line editorial banner on plan-regenerated stale-checks state | When checked_task_keys reference indices that no longer exist (post-mortem ran, plan regenerated), show a dismissible --info banner: "Plan updated since you last checked off tasks. Previous progress reset." Honors "design for trust" — silent loss erodes; magic migration risks misattribution. |
+| 2026-06-01 | Convergence layer: Shortlist + Profile tabs, score badges, evidence panel | The pipeline over-produced ideas and under-decided. Score is rendered as mono tier-colored text (numeric=mono; no new accent fills). The Shortlist uses the accent only on the "Finalist" marker — the one rare, meaningful accent on that screen, consistent with the new-arrival-dot precedent. Aggressive convergence forcing-functions (hard WIP=1, generation auto-pause at 3 finalists) surface as a warning-toned banner, not error. Evidence/go-no-go uses semantic text colors (success/error) on neutral borders, no saturated fills. |

@@ -8,6 +8,8 @@ import {
   type RoutineRun,
 } from "../../lib/supabase";
 import { generateStructured } from "../claude";
+import { getFounderProfile, scoreIdeas } from "../scoring";
+import { addCost } from "../cost";
 
 const BRACKET_PRICES = {
   lifestyle: { low: 15, high: 49 },
@@ -228,12 +230,45 @@ export async function handleValidator(run: RoutineRun): Promise<HandlerResult> {
     .eq("id", ideaId);
   if (updErr) throw new Error(`update idea: ${updErr.message}`);
 
+  // Re-score now that the idea has full research + validation context — this is
+  // the score the founder leans on at decision time. Free (Max plan), non-fatal.
+  let totalCost = cost;
+  try {
+    const profile = await getFounderProfile();
+    const { cost: scoreCost } = await scoreIdeas(
+      [
+        {
+          id: ideaId,
+          title: idea.title,
+          description: idea.description,
+          tags: idea.tags,
+          income_bracket: idea.income_bracket,
+          why_it_works: idea.why_it_works,
+          devils_advocate: idea.devils_advocate,
+          competitors_above_50: idea.competitors_above_50,
+          competitor_complaints: idea.competitor_complaints,
+          competition_analysis: idea.competition_analysis,
+          effort_weeks: idea.effort_weeks,
+          zero_paid_path: idea.zero_paid_path,
+          distribution_beachhead: out.distribution_beachhead,
+          pricing_anchor: out.pricing_anchor,
+          validation_signals: out.validation_signals,
+        },
+      ],
+      profile,
+    );
+    totalCost = addCost(totalCost, scoreCost);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[validator] re-score failed (#${ideaId}): ${msg}`);
+  }
+
   // Extract test price from landing_copy for the summary, best-effort.
   const priceMatch = out.landing_copy.match(/\$(\d+(?:\.\d+)?)/);
   const priceHint = priceMatch ? ` Test price: $${priceMatch[1]}.` : "";
 
   return {
     summary: `Validation kit ready for #${ideaId}.${priceHint}`,
-    cost,
+    cost: totalCost,
   };
 }

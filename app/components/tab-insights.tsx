@@ -2,7 +2,20 @@
 import useSWR from "swr";
 import { useState } from "react";
 import { fetcher } from "@/lib/fetcher";
-import { FeedbackPattern, Idea } from "@/lib/supabase";
+import { FeedbackPattern } from "@/lib/supabase";
+
+// Insights data changes at most weekly (the post-mortem) or on direct user
+// edits (which call mutate() inline). A 5-minute backstop is plenty; SWR still
+// revalidates on focus, so returning to the tab refreshes immediately.
+const REFRESH_MS = 300_000;
+
+type Funnel = {
+  suggested: number;
+  pursued: number;
+  validated: number;
+  launched: number;
+  killed: number;
+};
 
 type RecapPattern = {
   id?: number;
@@ -32,17 +45,19 @@ type Profile = {
 
 export function TabInsights() {
   const { data: pdata, mutate: mutateP } = useSWR<{ patterns: FeedbackPattern[] }>(
-    "/api/patterns",
+    "/api/patterns?limit=100",
     fetcher,
-    { refreshInterval: 30000 },
+    { refreshInterval: REFRESH_MS },
   );
-  const { data: idata } = useSWR<{ ideas: Idea[] }>("/api/ideas", fetcher, {
-    refreshInterval: 30000,
-  });
+  const { data: fdata } = useSWR<{ funnel: Funnel }>(
+    "/api/ideas/funnel",
+    fetcher,
+    { refreshInterval: REFRESH_MS },
+  );
   const { data: profileData } = useSWR<{ profile: Profile }>(
     "/api/profile",
     fetcher,
-    { refreshInterval: 60000 },
+    { refreshInterval: REFRESH_MS },
   );
   const profile = profileData?.profile;
   const [newPattern, setNewPattern] = useState("");
@@ -53,26 +68,11 @@ export function TabInsights() {
   const likes = patterns.filter((p) => p.pattern_type === "like");
   const dislikes = patterns.filter((p) => p.pattern_type === "dislike");
 
-  const ideas = idata?.ideas ?? [];
-  const last30 = (since: number) =>
-    ideas.filter((i) => Date.parse(i.created_at) > Date.now() - since * 86400000);
-  const recent = last30(30);
-  const suggested = recent.length;
-  const pursued = recent.filter((i) =>
-    [
-      "pursuing",
-      "researched",
-      "validating",
-      "validated",
-      "planning",
-      "plan_ready",
-      "launched",
-    ].includes(i.status),
-  ).length;
-  const validated = recent.filter((i) =>
-    ["validated", "planning", "plan_ready", "launched"].includes(i.status),
-  ).length;
-  const launched = recent.filter((i) => i.status === "launched").length;
+  const suggested = fdata?.funnel.suggested ?? 0;
+  const pursued = fdata?.funnel.pursued ?? 0;
+  const validated = fdata?.funnel.validated ?? 0;
+  const launched = fdata?.funnel.launched ?? 0;
+  const killed = fdata?.funnel.killed ?? 0;
 
   async function addPattern() {
     if (!newPattern.trim()) return;
@@ -91,7 +91,6 @@ export function TabInsights() {
     mutateP();
   }
 
-  const funnelMoved = pursued + validated + launched > 0;
   const recap = profile?.last_postmortem ?? null;
   const recapHasChanges =
     recap != null && (recap.added.length > 0 || recap.retired.length > 0);
@@ -100,16 +99,19 @@ export function TabInsights() {
     <div className="space-y-8 max-w-[720px]">
       {recapHasChanges && recap ? <RecapCard recap={recap} /> : null}
 
-      {funnelMoved ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-          <Stat label="Suggested (30d)" value={suggested} tone="muted" />
-          <Stat label="Pursued" value={pursued} tone="accent" />
-          <Stat label="Validated" value={validated} tone="info" />
-          <Stat label="Launched" value={launched} tone="success" />
-        </div>
-      ) : suggested > 0 ? (
-        <div className="font-mono text-xs text-muted uppercase tracking-wider">
-          Last 30 days · {suggested} suggested · none pursued yet
+      {suggested > 0 ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            <Stat label="Suggested (30d)" value={suggested} tone="muted" />
+            <Stat label="Pursued" value={pursued} tone="accent" />
+            <Stat label="Validated" value={validated} tone="info" />
+            <Stat label="Launched" value={launched} tone="success" />
+          </div>
+          {killed > 0 ? (
+            <div className="font-mono text-[0.6875rem] uppercase tracking-wider text-muted">
+              {killed} killed / triaged out
+            </div>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,4 +1,6 @@
 import { checkSpendAllowed } from "../lib/spend-guard";
+import { supabase } from "../lib/supabase";
+import { FINALIST_PAUSE_THRESHOLD } from "../lib/ranking";
 import { enqueueFromScheduler } from "./queue";
 
 // In-process cron, replacing the Vercel Cron `/api/run-generator` daily fire
@@ -12,7 +14,7 @@ import { enqueueFromScheduler } from "./queue";
 // dedupe.
 
 type Schedule = {
-  routine: "generator" | "postmortem";
+  routine: "generator" | "postmortem" | "trendscan";
   hourUtc: number;
   minuteUtc: number;
   /** 0=Sun, 1=Mon, …, 6=Sat. Undefined means daily. */
@@ -26,6 +28,9 @@ const SCHEDULES: Schedule[] = [
   { routine: "generator", hourUtc: 4, minuteUtc: 0 },
   // Weekly post-mortem Monday 05:00 UTC.
   { routine: "postmortem", hourUtc: 5, minuteUtc: 0, dayOfWeekUtc: 1 },
+  // Weekly trend scan Monday 05:30 UTC (after the post-mortem) so the next
+  // generator batch has fresh external signal to draw on.
+  { routine: "trendscan", hourUtc: 5, minuteUtc: 30, dayOfWeekUtc: 1 },
 ];
 
 // Per-routine YYYY-MM-DD of last fire. Cleared on restart; the
@@ -59,6 +64,24 @@ export async function tickScheduler(): Promise<void> {
       // The check re-runs tomorrow when the window opens again.
       lastFired.set(s.routine, today);
       continue;
+    }
+
+    // Aggressive convergence: pause the daily idea drop once enough finalists are
+    // pinned, so the founder commits instead of drowning in fresh ideas. Only the
+    // generator pauses; postmortem/trendscan keep running.
+    if (s.routine === "generator") {
+      const { count, error } = await supabase
+        .from("ideas")
+        .select("id", { count: "exact", head: true })
+        .eq("pinned", true)
+        .not("status", "in", "(killed,launched)");
+      if (!error && (count ?? 0) >= FINALIST_PAUSE_THRESHOLD) {
+        console.log(
+          `[scheduler] generator paused — ${count} finalists pinned (>= ${FINALIST_PAUSE_THRESHOLD}). Kill or launch one to resume.`,
+        );
+        lastFired.set(s.routine, today);
+        continue;
+      }
     }
 
     const id = await enqueueFromScheduler(s.routine);

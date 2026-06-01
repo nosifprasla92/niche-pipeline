@@ -7,6 +7,7 @@ import { Card } from "./card";
 import { StatusPill } from "./status-pill";
 import { ConflictToast, type Conflict } from "./conflict-toast";
 import { IdeaQA } from "./idea-qa";
+import { EvidencePanel } from "./evidence-panel";
 
 export function TabValidating() {
   const { data, mutate } = useSWR<{ ideas: Idea[] }>(
@@ -108,6 +109,12 @@ function ValidateCard({ idea, onChange }: { idea: Idea; onChange: () => void }) 
   }
 
   async function approvePlan() {
+    if (idea.validation_decision !== "go") {
+      const ok = window.confirm(
+        "You haven't marked this idea 'Go' from real evidence yet. Approve the plan anyway?",
+      );
+      if (!ok) return;
+    }
     setBusy(true);
     try {
       const r = await fetch("/api/trigger-plan", {
@@ -190,6 +197,28 @@ function ValidateCard({ idea, onChange }: { idea: Idea; onChange: () => void }) 
           <FormattedBody text={idea.decision_rubric} />
         </div>
       )}
+
+      <Band
+        title="Evidence & decision"
+        defaultOpen
+        rightSlot={
+          idea.validation_decision !== "pending" ? (
+            <span
+              className={`font-mono text-[0.625rem] uppercase tracking-wider ${
+                idea.validation_decision === "go" ? "text-success" : "text-error"
+              }`}
+            >
+              {idea.validation_decision === "go" ? "go" : "no-go"}
+            </span>
+          ) : null
+        }
+      >
+        <EvidencePanel
+          ideaId={idea.id}
+          decision={idea.validation_decision}
+          onDecision={onChange}
+        />
+      </Band>
 
       <div className="mb-6">
         <IdeaQA ideaId={idea.id} />

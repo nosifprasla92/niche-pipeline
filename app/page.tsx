@@ -1,8 +1,8 @@
 "use client";
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import useSWR from "swr";
 import { fetcher, formatDate } from "@/lib/fetcher";
-import { Idea, RoutineRun } from "@/lib/supabase";
+import { RoutineRun } from "@/lib/supabase";
 import { TabInbox } from "./components/tab-inbox";
 import { TabResearching } from "./components/tab-researching";
 import { TabValidating } from "./components/tab-validating";
@@ -10,6 +10,8 @@ import { TabPlans } from "./components/tab-plans";
 import { TabInProgress } from "./components/tab-in-progress";
 import { TabArchive } from "./components/tab-archive";
 import { TabInsights } from "./components/tab-insights";
+import { TabProfile } from "./components/tab-profile";
+import { TabShortlist } from "./components/tab-shortlist";
 import {
   RunsPanel,
   IN_FLIGHT_STATUSES,
@@ -18,6 +20,7 @@ import {
 import { ConflictToast, type Conflict } from "./components/conflict-toast";
 import { SpendToggle } from "./components/spend-toggle";
 import { CostCard } from "./components/cost-card";
+import { FINALIST_PAUSE_THRESHOLD } from "@/lib/ranking";
 
 type FailingRoutine = { routine: string; count: number };
 
@@ -76,34 +79,53 @@ const TABS = [
   { id: "validating", label: "Validating" },
   { id: "plans", label: "Plans" },
   { id: "in_progress", label: "In progress" },
+  { id: "shortlist", label: "Shortlist" },
   { id: "archive", label: "Archive" },
   { id: "insights", label: "Insights" },
+  { id: "profile", label: "Profile" },
 ] as const;
 
 // First META_TAB marks where the pipeline ends and meta tabs begin — used to
 // drop a divider into the nav strip so Archive/Insights read as separate from
 // the 5-step funnel.
-const META_TAB_START: TabId = "archive";
+const META_TAB_START: TabId = "shortlist";
 
 type TabId = typeof TABS[number]["id"];
 
+type Counts = {
+  total: number;
+  this_month: number;
+  last_new_at: string | null;
+  by_status: {
+    new: number;
+    researched: number;
+    validated: number;
+    plan_ready: number;
+    in_progress: number;
+  };
+  has_scored_or_pinned: boolean;
+  pinned_finalists: number;
+};
+
 function headerSubtitle({
-  lastNew,
+  lastNewAt,
   totalIdeas,
   ideasThisMonth,
 }: {
-  lastNew: Idea | undefined;
+  lastNewAt: string | null;
   totalIdeas: number;
   ideasThisMonth: number;
 }): string {
   const schedule = "daily at 8:00 AM";
-  if (lastNew) return `Last idea ${formatDate(lastNew.created_at)} · ${schedule}`;
+  if (lastNewAt) return `Last idea ${formatDate(lastNewAt)} · ${schedule}`;
   if (totalIdeas > 0) return `Inbox empty · ${ideasThisMonth} ideas this month · next run 8:00 AM`;
   return `Waiting for first run · ${schedule}`;
 }
 
 export default function Home() {
   const [tab, setTab] = useState<TabId>("inbox");
+  // Once the user clicks a tab, stop auto-steering to Shortlist on data load.
+  const userPickedTab = useRef(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
@@ -112,11 +134,17 @@ export default function Home() {
   const [pmError, setPmError] = useState<string | null>(null);
   const [pmConflict, setPmConflict] = useState<Conflict | null>(null);
   const [pmCancelling, setPmCancelling] = useState(false);
-  const { data: inboxData } = useSWR<{ ideas: Idea[] }>("/api/ideas?status=new", fetcher, {
+  const { data: countsData } = useSWR<{ counts: Counts }>("/api/ideas/counts", fetcher, {
     refreshInterval: 30000,
-  });
-  const { data: allData } = useSWR<{ ideas: Idea[] }>("/api/ideas", fetcher, {
-    refreshInterval: 30000,
+    // Aggressive convergence: the first time data loads with any scored/pinned
+    // idea, land on the Shortlist so the daily ritual is "decide", not "browse".
+    // Done in onSuccess (an event, not an effect) and gated by the user's choice.
+    onSuccess: (d) => {
+      if (userPickedTab.current) return;
+      if (d.counts?.has_scored_or_pinned) {
+        setTab("shortlist");
+      }
+    },
   });
   const { data: runsData } = useSWR<{ runs: RoutineRun[] }>(
     "/api/routine-runs?limit=20",
@@ -130,24 +158,32 @@ export default function Home() {
   const completion = completionStats(runsData?.runs ?? []);
   const [runsOpen, setRunsOpen] = useState(false);
 
-  const lastNew = inboxData?.ideas?.[0];
-  const allIdeas = allData?.ideas ?? [];
-  const monthAgo = Date.now() - 30 * 86400000;
-  const ideasThisMonth = allIdeas.filter((i) => Date.parse(i.created_at) > monthAgo).length;
+  const counts = countsData?.counts;
   const subtitle = headerSubtitle({
-    lastNew,
-    totalIdeas: allIdeas.length,
-    ideasThisMonth,
+    lastNewAt: counts?.last_new_at ?? null,
+    totalIdeas: counts?.total ?? 0,
+    ideasThisMonth: counts?.this_month ?? 0,
   });
   const pendingCounts: Partial<Record<TabId, number>> = {
-    inbox: allIdeas.filter((i) => i.status === "new").length,
-    researching: allIdeas.filter((i) => i.status === "researched").length,
-    validating: allIdeas.filter((i) => i.status === "validated").length,
-    plans: allIdeas.filter((i) => i.status === "plan_ready").length,
-    in_progress: allIdeas.filter((i) => i.status === "in_progress").length,
+    inbox: counts?.by_status.new ?? 0,
+    researching: counts?.by_status.researched ?? 0,
+    validating: counts?.by_status.validated ?? 0,
+    plans: counts?.by_status.plan_ready ?? 0,
+    in_progress: counts?.by_status.in_progress ?? 0,
   };
 
+  const pinnedFinalists = counts?.pinned_finalists ?? 0;
+  const generationPaused = pinnedFinalists >= FINALIST_PAUSE_THRESHOLD;
+
   async function runNow() {
+    if (
+      generationPaused &&
+      !window.confirm(
+        `Generation is paused — you have ${pinnedFinalists} finalists pinned. The point is to commit to one, not keep collecting. Run another batch anyway?`,
+      )
+    ) {
+      return;
+    }
     setRunning(true);
     setError(null);
     try {
@@ -297,6 +333,27 @@ export default function Home() {
         </div>
       )}
 
+      {generationPaused && (
+        <button
+          onClick={() => {
+            userPickedTab.current = true;
+            setTab("shortlist");
+          }}
+          className="w-full mb-6 flex items-center justify-between gap-3 text-left px-4 py-2.5 rounded-md border border-warning/40 bg-warning/5 hover:bg-warning/10 transition-colors"
+        >
+          <span className="text-sm text-warning">
+            <span className="font-mono uppercase tracking-wider text-xs">
+              Generation paused
+            </span>{" "}
+            — {pinnedFinalists} finalists pinned. Commit to one, or unpin to resume the
+            daily drop.
+          </span>
+          <span className="font-mono text-xs text-warning/80 shrink-0">
+            Shortlist →
+          </span>
+        </button>
+      )}
+
       <div className="relative mb-6 sm:mb-8 -mx-4 sm:mx-0">
         <nav
           className="flex gap-0.5 sm:gap-1 border-b border-border overflow-x-auto min-w-0 px-4 sm:px-0"
@@ -314,7 +371,10 @@ export default function Home() {
                   />
                 )}
                 <button
-                  onClick={() => setTab(t.id)}
+                  onClick={() => {
+                    userPickedTab.current = true;
+                    setTab(t.id);
+                  }}
                   className={`shrink-0 whitespace-nowrap px-3 sm:px-4 py-3.5 sm:py-3 text-xs sm:text-sm font-medium border-b-2 -mb-px transition-colors ${
                     tab === t.id
                       ? "border-text text-text"
@@ -344,8 +404,10 @@ export default function Home() {
         {tab === "validating" && <TabValidating />}
         {tab === "plans" && <TabPlans />}
         {tab === "in_progress" && <TabInProgress />}
+        {tab === "shortlist" && <TabShortlist />}
         {tab === "archive" && <TabArchive />}
         {tab === "insights" && <TabInsights />}
+        {tab === "profile" && <TabProfile />}
       </main>
 
       {conflict && (

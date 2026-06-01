@@ -7,6 +7,7 @@ import { Card } from "./card";
 import { StatusPill } from "./status-pill";
 import { ConflictToast, type Conflict } from "./conflict-toast";
 import { InsightList } from "./insight-list";
+import { ScoreBadge } from "./score-badge";
 import { useIsMobile } from "@/lib/use-mobile";
 
 const TEST_PREFIX = "(test) ";
@@ -170,6 +171,9 @@ function InboxCard({ idea, onChange }: { idea: Idea; onChange: () => void }) {
       <div className="flex items-center gap-3 mb-4">
         <StatusPill status={idea.status} />
         <span className="font-mono text-xs text-muted">{formatDate(idea.created_at)}</span>
+        <span className="ml-auto" title="Composite score">
+          <ScoreBadge score={idea.score_overall} size="sm" />
+        </span>
       </div>
       <h3 className="font-display text-2xl leading-tight mb-3">{idea.title}</h3>
       <p className="text-base text-text/90 leading-relaxed mb-4 whitespace-pre-line max-w-[65ch]">{idea.description}</p>

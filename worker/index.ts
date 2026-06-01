@@ -11,20 +11,26 @@ import { handleResearcher } from "./handlers/researcher";
 import { handleValidator } from "./handlers/validator";
 import { handlePlanner } from "./handlers/planner";
 import { handlePostmortem } from "./handlers/postmortem";
+import { handleRescore } from "./handlers/rescore";
+import { handleTrendscan } from "./handlers/trendscan";
 
 const POLL_MS = 5_000;
 // Sweeper every N idle ticks (no work + no scheduler hit). 60 ticks × 5s = 5min.
 const SWEEP_EVERY_IDLE_TICKS = 60;
 
-const handlers: Record<
-  RoutineName,
-  (run: RoutineRun) => Promise<HandlerResult>
+// Partial: routine names are added to the union before their handlers land during
+// incremental builds (e.g. trendscan). runOne() already fails fast on an unmapped
+// routine, so a missing key degrades to a clean error rather than a crash.
+const handlers: Partial<
+  Record<RoutineName, (run: RoutineRun) => Promise<HandlerResult>>
 > = {
   generator: handleGenerator,
   researcher: handleResearcher,
   validator: handleValidator,
   planner: handlePlanner,
   postmortem: handlePostmortem,
+  rescore: handleRescore,
+  trendscan: handleTrendscan,
 };
 
 const runOnce = process.argv.includes("--once");

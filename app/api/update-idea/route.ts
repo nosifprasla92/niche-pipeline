@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, ALLOWED_TRANSITIONS, type Status } from "@/lib/supabase";
+import { WIP_LIMIT } from "@/lib/ranking";
 
 type Body = {
   id: number;
@@ -93,5 +94,28 @@ async function guardStatusTransition(
       { status: 400 },
     );
   }
+
+  // Aggressive convergence: hard cap on actively-building ideas. Forces a
+  // launch-or-park decision before a second idea can start. (lib/ranking.WIP_LIMIT)
+  if (next === "in_progress") {
+    const { count, error: countErr } = await supabase
+      .from("ideas")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "in_progress");
+    if (countErr) {
+      return NextResponse.json({ error: countErr.message }, { status: 500 });
+    }
+    if ((count ?? 0) >= WIP_LIMIT) {
+      return NextResponse.json(
+        {
+          error: "wip_limit",
+          detail: `You already have ${count} idea in progress (limit ${WIP_LIMIT}). Launch it or move it back before starting another.`,
+          limit: WIP_LIMIT,
+        },
+        { status: 409 },
+      );
+    }
+  }
+
   return null;
 }

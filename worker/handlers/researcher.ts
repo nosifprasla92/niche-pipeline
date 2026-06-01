@@ -7,6 +7,8 @@ import {
   type RoutineRun,
 } from "../../lib/supabase";
 import { generateStructured } from "../claude";
+import { getFounderProfile, scoreIdeas } from "../scoring";
+import { addCost } from "../cost";
 
 const BRACKET_FLOORS = {
   lifestyle: { monthly: 15, oneTime: 99 },
@@ -145,8 +147,37 @@ export async function handleResearcher(run: RoutineRun): Promise<HandlerResult> 
     .eq("id", ideaId);
   if (error) throw new Error(`update idea: ${error.message}`);
 
+  // Re-score with the richer research context (free, Max plan). Non-fatal.
+  let totalCost = cost;
+  try {
+    const profile = await getFounderProfile();
+    const { cost: scoreCost } = await scoreIdeas(
+      [
+        {
+          id: ideaId,
+          title: idea.title,
+          description: idea.description,
+          tags: idea.tags,
+          income_bracket: idea.income_bracket,
+          why_it_works: idea.why_it_works,
+          devils_advocate: idea.devils_advocate,
+          competitors_above_50: out.competitors_above_50,
+          competitor_complaints: out.competitor_complaints,
+          competition_analysis: out.competition_analysis,
+          effort_weeks: out.effort_weeks,
+          zero_paid_path: out.zero_paid_path,
+        },
+      ],
+      profile,
+    );
+    totalCost = addCost(totalCost, scoreCost);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[researcher] re-score failed (#${ideaId}): ${msg}`);
+  }
+
   return {
     summary: `Researched #${ideaId}: competitors_above_50=${out.competitors_above_50}, effort=${out.effort_weeks}w`,
-    cost,
+    cost: totalCost,
   };
 }

@@ -90,7 +90,107 @@ export type Idea = {
   kill_reason: string | null;
   killed_at: string | null;
 
+  // Scoring (worker/scoring.ts writes these). score_overall is the 0-100
+  // equal-weighted "Balanced" composite; scores is the 1-10 component breakdown.
+  score_overall: number | null;
+  scores: ScoreComponents | null;
+  scored_at: string | null;
+  score_model: string | null;
+  pinned: boolean;
+
+  // Evidence loop / go-no-go gate (migration 0016 + tab-validating)
+  validation_decision: ValidationDecision;
+  decided_at: string | null;
+
+  // Pre-existing DB columns the type had drifted from (present since the
+  // original build kit; modelled here so reads/patches stay typed).
+  competition_score: number | null;
+  marketing_cost_3mo: number | null;
+  marketing_breakdown: string | null;
+  passed_reason: string | null;
+
   user_notes: string | null;
+};
+
+export type ValidationDecision = "pending" | "go" | "no_go";
+
+/** 1-10 per component; score_overall = round(mean(components) * 10). "effort" is
+ * inverted so higher = faster/cheaper to an MVP. rationale is one short paragraph. */
+export type ScoreComponents = {
+  market_pull: number;
+  effort: number;
+  distribution_fit: number;
+  founder_fit: number;
+  conviction: number;
+  rationale: string;
+};
+
+export type FounderChannel = {
+  name: string;
+  /** Free text, e.g. "1,200 newsletter subs", "active in 3 niche Slack groups". */
+  reach: string;
+};
+
+/** Structured founder advantages. Drives distribution_fit + founder_fit in scoring
+ * and biases the generator. Stored on pipeline_profile.founder_profile (jsonb). */
+export type FounderProfile = {
+  skills?: string[];
+  channels?: FounderChannel[];
+  weekly_hours?: number | null;
+  capital_usd?: number | null;
+  credibility?: string[];
+  constraints?: string;
+  risk_tolerance?: "low" | "medium" | "high" | null;
+};
+
+export type EvidenceKind =
+  | "landing"
+  | "interview"
+  | "ad"
+  | "waitlist"
+  | "outreach"
+  | "other";
+export type EvidenceSignal = "positive" | "neutral" | "negative";
+
+export type IdeaEvidence = {
+  id: number;
+  idea_id: number;
+  kind: EvidenceKind;
+  label: string;
+  metric: string | null;
+  value: string | null;
+  signal: EvidenceSignal;
+  notes: string | null;
+  created_at: string;
+};
+
+export type ExternalSignalItem = {
+  trend: string;
+  why_now: string;
+  source_url: string;
+};
+
+/** Weekly WebSearch trend scan (worker/handlers/trendscan.ts), read by the
+ * generator as soft priors. Stored on pipeline_profile.external_signal (jsonb). */
+export type ExternalSignal = {
+  scanned_at: string;
+  signals: ExternalSignalItem[];
+};
+
+export type DecisionFinalist = {
+  idea_id: number;
+  title: string;
+  score_overall: number | null;
+  rank: number;
+  why: string;
+};
+
+/** Weekly "stop and decide" synthesis written by the postmortem handler and
+ * rendered on the Shortlist tab. Stored on pipeline_profile.last_decision_digest. */
+export type DecisionDigest = {
+  generated_at: string;
+  prompt: string;
+  finalists: DecisionFinalist[];
 };
 
 export type TaskDetail = {
@@ -171,7 +271,9 @@ export type RoutineName =
   | "researcher"
   | "validator"
   | "planner"
-  | "postmortem";
+  | "postmortem"
+  | "rescore"
+  | "trendscan";
 
 export type RoutineRunStatus =
   | "triggered"
