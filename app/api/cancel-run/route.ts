@@ -20,6 +20,8 @@ function revertStatusFor(
       return "validated";
     case "generator":
     case "postmortem":
+    case "rescore":
+    case "trendscan":
       return null;
   }
 }

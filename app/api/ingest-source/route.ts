@@ -9,6 +9,11 @@ export const maxDuration = 300;
 
 const MODEL = "anthropic/claude-haiku-4-5";
 const HTML_TEXT_CAP = 80_000;
+// Defense-in-depth behind the password gate: bound successful ingests/day so a
+// leaked password or an accidental loop can't run up the AI Gateway bill. This
+// path opts out of the routine_runs daily cap (it isn't tracked there), so it
+// carries its own. Override with INGEST_DAILY_CAP.
+const INGEST_DAILY_CAP = Number(process.env.INGEST_DAILY_CAP) || 25;
 
 const Distillation = z.object({
   title: z.string().min(2).max(240),
@@ -128,6 +133,26 @@ async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: `spend_guard:${guard.reason}`, detail: guard.detail },
       { status: 503 },
+    );
+  }
+
+  const startOfDayUtc = new Date();
+  startOfDayUtc.setUTCHours(0, 0, 0, 0);
+  const { count: ingestedToday, error: capErr } = await supabase
+    .from("research_sources")
+    .select("id", { count: "exact", head: true })
+    .gte("created_at", startOfDayUtc.toISOString());
+  if (!capErr && (ingestedToday ?? 0) >= INGEST_DAILY_CAP) {
+    logEvent("warn", "ingest-source.daily_cap_hit", {
+      count: ingestedToday,
+      cap: INGEST_DAILY_CAP,
+    });
+    return NextResponse.json(
+      {
+        error: "ingest_daily_cap",
+        detail: `today's ingests ${ingestedToday}/${INGEST_DAILY_CAP}`,
+      },
+      { status: 429 },
     );
   }
 

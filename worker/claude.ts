@@ -19,6 +19,13 @@ export type GenerateOptions<S extends ZodType> = {
   systemPrompt?: string;
   /** How many parse retries on top of the first attempt. Default 1 (2 total). */
   maxRetries?: number;
+  /** Tools the SDK may call before producing the final JSON. Default `[]` (pure
+   *  text). Pass e.g. `["WebSearch"]` to let the model research first (trendscan).
+   *  When set, also raise `maxTurns` so the SDK can round-trip tool calls. */
+  allowedTools?: string[];
+  /** Max conversation turns. Default 1 (no tools). Raise to ~6 when allowedTools
+   *  is non-empty so tool_use/tool_result can resolve before the final answer. */
+  maxTurns?: number;
   /**
    * Hard ceiling per SDK call, milliseconds. Triggers AbortController.abort()
    * if the model hasn't returned a `result` message within the window.

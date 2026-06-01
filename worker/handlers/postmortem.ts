@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
   supabase,
+  type DecisionDigest,
   type HandlerResult,
   type RoutineRun,
+  type ScoreComponents,
 } from "../../lib/supabase";
 import { generateStructured } from "../claude";
+import { blendedRank, daysSince } from "../../lib/ranking";
 
 const KILL_WINDOW_DAYS = 14;
 const POOL_WINDOW_DAYS = 60;
@@ -224,6 +227,76 @@ Output shape (JSON):
 }`;
 }
 
+const DIGEST_STATUSES = [
+  "new",
+  "pursuing",
+  "researched",
+  "validating",
+  "validated",
+  "planning",
+  "plan_ready",
+  "in_progress",
+];
+
+// The weekly "stop and decide" synthesis. Ranks active ideas by blended merit +
+// engagement (same math as the Shortlist) and snapshots the top 3 as finalists.
+// Pure ranking — no extra LLM call.
+async function computeDecisionDigest(): Promise<DecisionDigest> {
+  const { data } = await supabase
+    .from("ideas")
+    .select("id, title, score_overall, scores, user_notes, updated_at")
+    .in("status", DIGEST_STATUSES);
+  const ideas = (data ?? []) as Array<{
+    id: number;
+    title: string;
+    score_overall: number | null;
+    scores: ScoreComponents | null;
+    user_notes: string | null;
+    updated_at: string;
+  }>;
+
+  const ids = ideas.map((i) => i.id);
+  const qaCounts = new Map<number, number>();
+  if (ids.length > 0) {
+    const { data: qaRows } = await supabase
+      .from("idea_questions")
+      .select("idea_id")
+      .in("idea_id", ids);
+    for (const r of (qaRows ?? []) as { idea_id: number }[]) {
+      qaCounts.set(r.idea_id, (qaCounts.get(r.idea_id) ?? 0) + 1);
+    }
+  }
+
+  const now = Date.now();
+  const finalists = ideas
+    .map((i) => ({
+      i,
+      rank: blendedRank(i.score_overall, {
+        qaCount: qaCounts.get(i.id) ?? 0,
+        notesLength: i.user_notes?.length ?? 0,
+        daysInStage: daysSince(i.updated_at, now),
+      }),
+    }))
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 3)
+    .map((r, idx) => ({
+      idea_id: r.i.id,
+      title: r.i.title,
+      score_overall: r.i.score_overall,
+      rank: idx + 1,
+      why: trimChars(r.i.scores?.rationale, 160),
+    }));
+
+  const prompt =
+    finalists.length >= 2
+      ? `${finalists.length} ideas have pulled ahead. Pick one to put real work into this week — pin it, run the validation test, stop collecting.`
+      : finalists.length === 1
+        ? "One idea leads. Commit a week to validating it before generating more."
+        : "Not enough scored ideas yet to call finalists.";
+
+  return { generated_at: new Date().toISOString(), prompt, finalists };
+}
+
 export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult> {
   const killCutoff = new Date(
     Date.now() - KILL_WINDOW_DAYS * 24 * 60 * 60 * 1000,
@@ -376,12 +449,15 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
     saturation_notes: object.saturation_notes,
   };
 
+  const decisionDigest = await computeDecisionDigest();
+
   const { error: profErr } = await supabase
     .from("pipeline_profile")
     .update({
       summary: object.profile_summary,
       saturation_notes: object.saturation_notes,
       last_postmortem: recap,
+      last_decision_digest: decisionDigest,
       generated_at: new Date().toISOString(),
       pattern_count: remainingPatternCount,
       idea_count: killed.length,

@@ -260,9 +260,8 @@ function InProgressCard({ idea, onChange }: { idea: Idea; onChange: () => void }
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      setError(
-        body.error ? `Undo failed: ${body.error}` : `Undo failed (HTTP ${res.status})`,
-      );
+      const reason = body.detail || body.error;
+      setError(reason ? `Undo failed: ${reason}` : `Undo failed (HTTP ${res.status})`);
     } else {
       // Allow another auto-advance after a successful undo.
       advancingRef.current = false;
@@ -377,7 +376,7 @@ function InProgressCard({ idea, onChange }: { idea: Idea; onChange: () => void }
                   <ul className="mt-1 pl-1">
                     {tasks.map((raw, i) => {
                       const key = taskKey(phase, i);
-                      const detail = normalizeTask(raw as any);
+                      const detail = normalizeTask(raw as Parameters<typeof normalizeTask>[0]);
                       return (
                         <li key={key}>
                           <Checkbox

@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 // builder; the test wires up which builder responds with which data/error.
 // Methods chain: .update(p) / .select(c) / .insert(r) / .eq(...) (any chain length)
 // and finally either resolve as `await` OR resolve via `.maybeSingle()`.
-type BuilderResolver = { data?: unknown; error?: unknown };
+type BuilderResolver = { data?: unknown; error?: unknown; count?: unknown };
 
 type Builder = {
   __resolve: () => Promise<BuilderResolver>;
@@ -131,6 +131,26 @@ describe("update-idea route", () => {
       );
 
       expect(res.status).toBe(200);
+    });
+
+    it("blocks plan_ready → in_progress at the WIP limit with 409 wip_limit", async () => {
+      let call = 0;
+      tableHandlers.set("ideas", () => {
+        call++;
+        // 1: status guard read. 2: in_progress WIP count (at the cap).
+        if (call === 1) return { data: { status: "plan_ready" }, error: null };
+        if (call === 2) return { count: 1, error: null };
+        return { data: [{ updated_at: "2026-05-21T10:00:00Z" }], error: null };
+      });
+
+      const res = await POST(
+        makeRequest({ id: 42, patch: { status: "in_progress" } }),
+      );
+
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error).toBe("wip_limit");
+      expect(body.limit).toBe(1);
     });
 
     it("rejects killed → in_progress with 400 invalid_transition", async () => {

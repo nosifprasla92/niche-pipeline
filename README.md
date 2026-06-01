@@ -1,10 +1,19 @@
 # Niche Pipeline
 
 Single-user dashboard for a daily small-business idea agent. A local worker
-process (`pnpm worker`) drives five routines — Generator, Researcher,
-Validator, Planner, Post-mortem — using your Claude Code **Max plan** via
-the official Agent SDK. The Next.js dashboard is the queue front-end: it
-inserts `routine_runs` rows and the worker picks them up.
+process (`pnpm worker`) drives the AI routines — Generator, Researcher,
+Validator, Planner, Post-mortem, plus Rescore and Trendscan — using your
+Claude Code **Max plan** via the official Agent SDK. The Next.js dashboard is
+the queue front-end: it inserts `routine_runs` rows and the worker picks them up.
+
+On top of the funnel sits a **convergence layer** built to get you to one
+startable idea: every idea gets a 0–100 composite score (market pull, effort,
+distribution fit, founder fit, conviction); a ranked **Shortlist** blends that
+score with your own engagement (questions asked, notes, recency); and aggressive
+forcing-functions (hard limit of 1 active build, daily generation auto-pauses at
+3 pinned finalists) push you to commit. A **Profile** tab captures your unfair
+advantages (which drive distribution/founder fit), and an evidence + go/no-go
+panel on validated ideas makes "validated" mean real signal, not an AI artifact.
 
 > Previously this app fired Claude Cloud Routines via API trigger tokens.
 > That billed against Anthropic API credits, which got expensive fast. The
@@ -20,7 +29,11 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3000?password=<DASHBOARD_PASSWORD>` (or remove `DASHBOARD_PASSWORD` to skip auth locally).
+Open `http://localhost:3100`. `proxy.ts` gates the whole dashboard + API: set
+`DASHBOARD_PASSWORD` (locally and in Vercel) and on first visit append
+`?password=<DASHBOARD_PASSWORD>` — it sets a cookie and redirects to the clean
+URL. Leave `DASHBOARD_PASSWORD` unset to skip the gate locally. Vercel Cron is
+exempt via the `Bearer CRON_SECRET` header.
 
 ## Required setup before running
 
@@ -64,7 +77,14 @@ app/
 lib/
   supabase.ts                  service-role client + types
   fetcher.ts                   SWR helper + status styling
-proxy.ts                       password gate (Next.js 16 proxy; skipped if DASHBOARD_PASSWORD unset)
+  ranking.ts                   pure score/engagement blend + convergence thresholds
+worker/
+  scoring.ts                   shared "Balanced" rubric + scoreIdeas (Max plan)
+  handlers/{rescore,trendscan}.ts
+convergence layer (app/):
+  api/{ranked,evidence,trigger-rescore,trigger-trendscan}/route.ts
+  components/{tab-shortlist,tab-profile,score-badge,evidence-panel}.tsx
+proxy.ts                       password gate (Next 16 proxy; Bearer CRON_SECRET exempt; off if DASHBOARD_PASSWORD unset)
 ```
 
 The dashboard polls every 30s via SWR. Routine writes become visible within ~30s of completion.

@@ -29,12 +29,19 @@ export function TabPlans() {
 }
 
 function PlanCard({ idea, onChange }: { idea: Idea; onChange: () => void }) {
+  const [actionError, setActionError] = useState<string | null>(null);
   async function setStatus(status: string) {
-    await fetch("/api/update-idea", {
+    setActionError(null);
+    const r = await fetch("/api/update-idea", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: idea.id, patch: { status } }),
     });
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      setActionError(body.detail || body.error || `HTTP ${r.status}`);
+      return;
+    }
     onChange();
   }
 
@@ -133,7 +140,7 @@ function PlanCard({ idea, onChange }: { idea: Idea; onChange: () => void }) {
                 </div>
                 <ul className="mt-1 space-y-1">
                   {step.tasks?.map((raw, j) => {
-                    const t = normalizeTask(raw as any);
+                    const t = normalizeTask(raw as Parameters<typeof normalizeTask>[0]);
                     return <PlanTaskItem key={j} detail={t} />;
                   })}
                 </ul>
@@ -197,6 +204,9 @@ function PlanCard({ idea, onChange }: { idea: Idea; onChange: () => void }) {
           Skip to launched
         </button>
       </div>
+      {actionError && (
+        <p className="text-sm text-error mt-3 leading-relaxed">{actionError}</p>
+      )}
     </Card>
   );
 }

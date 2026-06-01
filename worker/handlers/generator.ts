@@ -1,12 +1,16 @@
 import { z } from "zod";
 import {
   supabase,
+  type ExternalSignal,
   type FeedbackPattern,
+  type FounderProfile,
   type HandlerResult,
   type IncomeBracket,
   type RoutineRun,
 } from "../../lib/supabase";
 import { generateStructured } from "../claude";
+import { formatFounderProfile, scoreIdeas, type ScoreableIdea } from "../scoring";
+import { addCost } from "../cost";
 
 const InsightPointSchema = z.object({
   text: z.string().min(3).max(280),
@@ -49,15 +53,36 @@ function altBracket(last: IncomeBracket | null): IncomeBracket {
   return "lifestyle";
 }
 
-function buildPrompt(
-  recent: RecentIdea[],
-  killed: RecentIdea[],
-  patterns: FeedbackPattern[],
-  profileSummary: string | null,
-  saturationNotes: string | null,
-  nextBracket: IncomeBracket,
-  recentQA: RecentQA[],
-): string {
+type BuildPromptArgs = {
+  recent: RecentIdea[];
+  killed: RecentIdea[];
+  patterns: FeedbackPattern[];
+  profileSummary: string | null;
+  saturationNotes: string | null;
+  nextBracket: IncomeBracket;
+  recentQA: RecentQA[];
+  founderProfile: FounderProfile | null;
+  externalSignal: ExternalSignal | null;
+};
+
+function formatExternalSignal(sig: ExternalSignal | null): string {
+  if (!sig?.signals?.length) return "(no recent trend scan)";
+  return sig.signals
+    .map((s) => `- ${s.trend} — why now: ${s.why_now}${s.source_url ? ` [${s.source_url}]` : ""}`)
+    .join("\n");
+}
+
+function buildPrompt({
+  recent,
+  killed,
+  patterns,
+  profileSummary,
+  saturationNotes,
+  nextBracket,
+  recentQA,
+  founderProfile,
+  externalSignal,
+}: BuildPromptArgs): string {
   const recentBlock = recent.length
     ? recent.map((r) => `- "${r.title}" (${r.status})`).join("\n")
     : "(none)";
@@ -103,6 +128,9 @@ function buildPrompt(
 FOUNDER PROFILE:
 ${profileSummary ?? "(no profile yet — first run)"}
 
+FOUNDER ADVANTAGES (unfair advantages — bias ideas toward what THIS person can uniquely build and put in front of customers without paid ads):
+${formatFounderProfile(founderProfile)}
+
 COOL-OFF / SATURATED ARCHETYPES (post-mortem flagged these as over-represented in the recent pool — actively avoid these shapes this batch, even if no dislike pattern matches):
 ${saturationBlock}
 
@@ -120,6 +148,9 @@ ${dislikeBlock}
 
 RECENT FOUNDER REASONING (last ${QA_RECENT_LIMIT} Q&A pairs across all ideas — soft priors for what the founder is currently interested in, worried about, or interrogating. NOT constraints — use as inspiration where it fits, ignore where it doesn't):
 ${qaBlock}
+
+FRESH EXTERNAL SIGNAL (recent trends / emerging problems from a web scan — let it inspire at least one idea where it lines up with a founder advantage; ignore where it doesn't):
+${formatExternalSignal(externalSignal)}
 
 REQUIREMENTS:
 1. Generate exactly 5 ideas.
@@ -179,7 +210,7 @@ export async function handleGenerator(_run: RoutineRun): Promise<HandlerResult> 
       supabase.from("feedback_patterns").select("*"),
       supabase
         .from("pipeline_profile")
-        .select("summary, saturation_notes")
+        .select("summary, saturation_notes, founder_profile, external_signal")
         .eq("id", 1)
         .maybeSingle(),
       supabase
@@ -200,10 +231,17 @@ export async function handleGenerator(_run: RoutineRun): Promise<HandlerResult> 
   const killed = (killedRes.data ?? []) as RecentIdea[];
   const patterns = (patternsRes.data ?? []) as FeedbackPattern[];
   const profileRow = profileRes.data as
-    | { summary: string | null; saturation_notes: string | null }
+    | {
+        summary: string | null;
+        saturation_notes: string | null;
+        founder_profile: FounderProfile | null;
+        external_signal: ExternalSignal | null;
+      }
     | null;
   const profileSummary = profileRow?.summary ?? null;
   const saturationNotes = profileRow?.saturation_notes ?? null;
+  const founderProfile = profileRow?.founder_profile ?? null;
+  const externalSignal = profileRow?.external_signal ?? null;
   const recentQA: RecentQA[] = (qaRes.data ?? [])
     .map((row) => {
       const r = row as {
@@ -223,7 +261,7 @@ export async function handleGenerator(_run: RoutineRun): Promise<HandlerResult> 
   const nextBracket = altBracket(lastBracket);
 
   const { value: out, cost } = await generateStructured({
-    prompt: buildPrompt(
+    prompt: buildPrompt({
       recent,
       killed,
       patterns,
@@ -231,7 +269,9 @@ export async function handleGenerator(_run: RoutineRun): Promise<HandlerResult> 
       saturationNotes,
       nextBracket,
       recentQA,
-    ),
+      founderProfile,
+      externalSignal,
+    }),
     schema: GeneratorSchema,
     model: "opus",
   });
@@ -249,12 +289,27 @@ export async function handleGenerator(_run: RoutineRun): Promise<HandlerResult> 
   const { data: inserted, error } = await supabase
     .from("ideas")
     .insert(rows)
-    .select("id");
+    .select(
+      "id, title, description, tags, income_bracket, why_it_works, devils_advocate",
+    );
   if (error) throw new Error(`insert ideas: ${error.message}`);
 
-  const ids = (inserted ?? []).map((r) => r.id);
+  const insertedIdeas = (inserted ?? []) as ScoreableIdea[];
+  const ids = insertedIdeas.map((r) => r.id);
+
+  // Score the fresh batch on the same Max-plan path (free). Scoring is decorative
+  // relative to "ideas got generated" — a scoring miss must never fail the run.
+  let totalCost = cost;
+  try {
+    const { cost: scoreCost } = await scoreIdeas(insertedIdeas, founderProfile);
+    totalCost = addCost(totalCost, scoreCost);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[generator] scoring failed (ideas still saved): ${msg}`);
+  }
+
   return {
     summary: `Generated ${ids.length} ideas (${ids.join(", ")})`,
-    cost,
+    cost: totalCost,
   };
 }
