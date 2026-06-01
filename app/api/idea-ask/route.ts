@@ -8,8 +8,14 @@ import { generateText } from "@/worker/claude";
 export const maxDuration = 300;
 
 // Uses Claude Max via the agent SDK (worker/claude.ts) — same OAuth path the
-// daily routines use. Bills the Max plan, not the paid AI Gateway.
-const MODEL = "sonnet";
+// daily routines use. Bills the Max plan, not the paid AI Gateway. That path
+// spawns the local `claude` CLI and authenticates via the macOS Keychain OAuth
+// session, so it is LOCAL-ONLY by design: it cannot run on Vercel (no linux-x64
+// CLI binary is bundled, and there's no Keychain session there). The POST
+// handler short-circuits with a clear 501 when VERCEL is set, instead of
+// leaking the SDK's cryptic "Native CLI binary for linux-x64 not found" error.
+// Opus is free on the Max plan, so the reasoning partner runs the strongest model.
+const MODEL = "opus";
 const THINKING_BUDGET_TOKENS = 4000;
 const PER_IDEA_DAILY_CAP = 5;
 // How many prior turns (each = one Q + one A) to include as context on a
@@ -133,6 +139,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 400 });
   }
   const { idea_id, question } = body;
+
+  // Local-only guard: the Max-OAuth agent SDK can't run on Vercel. Fail fast
+  // with a message the UI renders verbatim (501 falls through idea-qa.tsx's
+  // error handling to body.error; 503 is reserved for the kill-switch copy).
+  if (process.env.VERCEL) {
+    logEvent("warn", "idea_ask.local_only_blocked", { idea_id });
+    return NextResponse.json(
+      {
+        error:
+          "Research-mode Q&A runs only on the local app (Claude Max via the claude CLI). Open the app on localhost to ask questions.",
+      },
+      { status: 501 },
+    );
+  }
 
   // Global env + kill_switch brakes apply; daily routine_runs cap does not
   // (Q&A is interactive, not a routine; matches ingest-source rationale).
