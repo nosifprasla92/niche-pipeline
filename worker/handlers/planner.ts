@@ -58,44 +58,44 @@ function formatSources(sources: ResearchSource[]): string {
 }
 
 const TaskDetailSchema = z.object({
-  task: z.string().min(3).max(600),
-  steps: z.array(z.string().min(10).max(1000)).min(2).max(8),
+  task: z.string().min(3).max(1000),
+  steps: z.array(z.string().min(10).max(2000)).min(2).max(8),
 });
 
 const LaunchWeekSchema = z.object({
   weeks: z.string().min(1).max(20),
-  title: z.string().min(3).max(160),
+  title: z.string().min(3).max(240),
   tasks: z.array(TaskDetailSchema).min(1).max(10),
 });
 
 const BusinessPlanSchema = z.object({
-  executive_summary: z.string().min(40).max(2000),
-  target_customer: z.string().min(40).max(1500),
-  value_proposition: z.string().min(40).max(1500),
+  executive_summary: z.string().min(40).max(4000),
+  target_customer: z.string().min(40).max(3000),
+  value_proposition: z.string().min(40).max(3000),
   offer: z.object({
-    product_or_service: z.string().min(20).max(1500),
-    pricing_model: z.string().min(20).max(800),
-    landing_page_strategy: z.string().min(20).max(1500),
+    product_or_service: z.string().min(20).max(3000),
+    pricing_model: z.string().min(20).max(2000),
+    landing_page_strategy: z.string().min(20).max(3000),
   }),
-  go_to_market_zero_paid: z.array(z.string().min(10).max(800)).min(3).max(10),
+  go_to_market_zero_paid: z.array(z.string().min(10).max(1500)).min(3).max(10),
   go_to_market_paid_after_10_customers: z
-    .array(z.string().min(10).max(800))
+    .array(z.string().min(10).max(1500))
     .min(2)
     .max(8),
   launch_plan_12_weeks: z.array(LaunchWeekSchema).min(3).max(12),
-  tools_stack: z.array(z.string().min(2).max(240)).min(3).max(20),
+  tools_stack: z.array(z.string().min(2).max(500)).min(3).max(20),
   financial_projection: z.object({
-    months_1_3: z.string().min(10).max(1000),
-    months_4_6: z.string().min(10).max(1000),
-    month_12: z.string().min(10).max(1000),
+    months_1_3: z.string().min(10).max(2000),
+    months_4_6: z.string().min(10).max(2000),
+    month_12: z.string().min(10).max(2000),
   }),
-  biggest_risks: z.array(z.string().min(10).max(800)).min(2).max(8),
-  kill_conditions: z.array(z.string().min(10).max(800)).min(2).max(6),
+  biggest_risks: z.array(z.string().min(10).max(1500)).min(2).max(8),
+  kill_conditions: z.array(z.string().min(10).max(1500)).min(2).max(6),
 });
 
 const PlannerSchema = z.object({
   business_plan: BusinessPlanSchema,
-  first_actions: z.array(z.string().min(10).max(600)).length(3),
+  first_actions: z.array(z.string().min(10).max(1200)).length(3),
 });
 
 function buildPrompt(

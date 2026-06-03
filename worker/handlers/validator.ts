@@ -22,15 +22,15 @@ const SOURCES_LIMIT = 6;
 const SOURCE_DATA_POINTS = 8;
 
 const ValidatorSchema = z.object({
-  landing_copy: z.string().min(200).max(4000),
-  interview_questions: z.string().min(200).max(3000),
-  ad_test_plan: z.string().min(200).max(3000),
-  validation_signals: z.string().min(100).max(1500),
-  decision_rubric: z.string().min(150).max(2000),
-  distribution_beachhead: z.string().min(150).max(2000),
-  open_questions: z.string().min(100).max(1500),
-  pricing_anchor: z.string().min(100).max(1500),
-  validation_recap: z.string().min(200).max(1500),
+  landing_copy: z.string().min(200).max(6000),
+  interview_questions: z.string().min(200).max(5000),
+  ad_test_plan: z.string().min(200).max(5000),
+  validation_signals: z.string().min(100).max(3000),
+  decision_rubric: z.string().min(150).max(4000),
+  distribution_beachhead: z.string().min(150).max(4000),
+  open_questions: z.string().min(100).max(3000),
+  pricing_anchor: z.string().min(100).max(3000),
+  validation_recap: z.string().min(200).max(3000),
 });
 
 function formatInsights(points: Idea["why_it_works"]): string {
