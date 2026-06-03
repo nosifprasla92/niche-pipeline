@@ -163,7 +163,7 @@ REQUIREMENTS:
    - positioning:<angle>        e.g. positioning:rebooking-automation
    - mechanism:<how-it-works>   HOW the product delivers value. Pick the closest: outbound-sms, outbound-email, artifact-generation, calculator, intake-form, web-widget, browser-extension, scheduling, payment-link, one-time-template, marketplace-lite. Coin a new kebab value only if none genuinely fit.
    - buyer:<who-pays>           Pick the closest: solo-operator, small-team, local-shop, prosumer, creator, agency-owner.
-   Then add 1–3 free descriptive tags. No two ideas may share the same (domain × gtm × positioning) — but that is the floor, not the goal (see 7 & 8).
+   Then add 1–3 free descriptive tags. No two ideas may share the same (domain × gtm × positioning) — but that is the floor, not the goal (see 7 & 8). All 5 domain: values must be distinct verticals — no two ideas in the same industry.
 3. Alternate income_bracket. The most recent idea was "${nextBracket === "business" ? "lifestyle" : nextBracket === "lifestyle" ? "business" : "(none)"}" — bias this batch toward "${nextBracket}" but include at least one of the other bracket.
 4. Realistic month-12 MRR targets:
    - lifestyle bracket: $500–$2,000/mo solo side-project income
@@ -172,13 +172,15 @@ REQUIREMENTS:
 6. Where the RECENT FOUNDER REASONING above hints at angles the founder cares about (e.g. they keep interrogating distribution, or asking about a specific customer segment), let that inform — but never force-fit — at least one of the five ideas.
 7. MECHANISM DIVERSITY — the pipeline has collapsed before by shipping the same mechanism with a different vertical noun (a run of "solo-operator × outbound-sms" tools that were one idea wearing 15 costumes). So the 5 ideas MUST span at least 3 distinct mechanism: values, and AT MOST 2 may be outbound-message automation (mechanism: outbound-sms or outbound-email). Swapping the domain noun does NOT count as a different idea — the mechanism and buyer must actually differ.
 8. EXPLORATION SLOTS — AT LEAST 2 of the 5 must deliberately break the dominant shape named in COOL-OFF / SATURATED ARCHETYPES above: a different (buyer × mechanism) pairing than the saturated one, even at higher risk of being killed. Tag each with exploration:true. Their job is to widen the search, not to be safe.
+9. LOW COMPETITION — favor underserved niches where incumbents are absent, generic, or weak/unloved. AVOID crowded categories full of well-funded, well-liked incumbents (e.g. another CRM, another scheduling app, another email tool for the obvious buyer) UNLESS the idea owns a sharp wedge a solo founder can defend. "No one has built this WELL for THIS specific buyer" beats "huge market, many players." At MOST 1 of the 5 may sit in an obviously saturated category, and only with a named wedge.
+10. LAUNCH WINDOW — every idea must reach a first PAYING customer within 6–12 weeks of FULL-TIME solo work. Scope the wedge to that window: a sharp v1 one person can ship full-time in roughly two to three months, not an open-ended roadmap. If it can't, cut scope until it fits or drop it.
 
 HARD EXCLUSIONS (do not generate any of these):
 - Physical inventory or fulfillment
 - Regulated industries (medical, legal advice, financial advice)
 - Marketplace requiring both sides
 - Hardware
-- Anything requiring >12 weeks of solo MVP work
+- Anything that can't reach a first sellable MVP within 6–12 weeks of full-time solo work
 - Anything matching a dislike pattern above
 - B2C consumer apps requiring paid ads from day 1
 - Two-sided social products requiring network effects

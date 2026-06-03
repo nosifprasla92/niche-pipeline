@@ -65,17 +65,18 @@ ${dislikeBlock}
 AUTO-KILL RULES — set auto_kill.kill=true if ANY of:
 1. No reasonable basis to believe competitors charge >$${floor.monthly}/mo or >$${floor.oneTime} one-time in this category.
 2. No plausible zero-paid acquisition path (paid ads or partnerships required from day 1).
-3. Effort > 12 weeks for a solo founder MVP.
+3. Effort > 12 weeks of FULL-TIME solo work to a first sellable MVP (the target build window is 6–12 weeks full-time).
 4. Idea matches any dislike pattern above.
 5. Category demand is flat or declining.
+6. Category is crowded with entrenched, well-liked incumbents AND the idea has no sharp, defensible wedge a solo founder can own (a slightly-better clone of a loved incumbent is a kill).
 
 Output shape (JSON):
 {
   "auto_kill": { "kill": boolean, "reason": "one sentence naming the rule that fired; empty if kill=false" },
   "competitors_above_50": <int 0-500>,
   "competitor_complaints": "[OFFLINE PRIORS] 3-6 likely complaints, inferred",
-  "competition_analysis": "2-4 sentences on competitive structure + realistic wedge",
-  "effort_weeks": <int 1-52>,
+  "competition_analysis": "2-4 sentences on competitive structure + realistic wedge; explicitly say how crowded the category is and whether a solo founder can defend a wedge",
+  "effort_weeks": <int 1-52, weeks of FULL-TIME solo work to a first sellable MVP>,
   "effort_breakdown": "short bullet-style breakdown",
   "zero_paid_path": "concrete first-10-customers plan that costs $0"
 }`;

@@ -123,8 +123,8 @@ FOUNDER PROFILE (ground distribution_fit + founder_fit in this — an idea is on
 ${formatFounderProfile(profile)}
 
 COMPONENTS (all equally weighted downstream — judge each independently):
-- market_pull: how strong and urgent is the demand? Are people already paying to solve this, or hacking around it? 10 = obvious bleeding-neck pain with budget.
-- effort: how FAST/cheap to a first sellable MVP? This is INVERTED — 10 = shippable solo in a couple weeks; 1 = many months of build before any signal.
+- market_pull: how strong and urgent is the demand, AND how open is the niche? Are people already paying or hacking around this, with NO well-loved incumbent already owning it? 10 = obvious bleeding-neck pain with budget in an underserved niche. Knock points off for crowded categories full of entrenched, well-funded incumbents where a solo founder has no defensible wedge.
+- effort: how FAST to a first sellable MVP, measured against a 6–12 week FULL-TIME solo build budget? This is INVERTED — 10 = shippable full-time in ~6 weeks or less; 5 = right at the 12-week edge; 1 = many months of build before any signal.
 - distribution_fit: can THIS founder reach the first ~10 customers using a channel they already have (above), with no paid ads? 10 = they already talk to these exact people.
 - founder_fit: does it match the founder's skills, credibility, capital, hours, and risk tolerance? 10 = squarely in their wheelhouse.
 - conviction: all-in, how likely is this to become a real, durable income stream worth the founder's focus? 10 = high.
