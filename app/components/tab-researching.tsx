@@ -308,7 +308,65 @@ function Section({ title, titleColor = "text-muted", children }: { title: string
   return (
     <div className="mb-5">
       <div className={`font-mono text-[0.6875rem] uppercase tracking-wider ${titleColor} mb-2`}>{title}</div>
-      <p className="text-sm leading-relaxed whitespace-pre-line max-w-[65ch]">{children}</p>
+      <ResearchText className="max-w-[65ch]">{children}</ResearchText>
     </div>
   );
+}
+
+// The research model often packs lists onto a single line — bullet runs like
+// "• a ~1wk • b ~2wks" or inline numbering like "(1) … (2) …". whitespace-pre-line
+// can't break those (there are no newlines), so they read as a wall of text.
+// Split them into discrete items; fall back to paragraphs for plain prose.
+function ResearchText({ children, className = "" }: { children?: React.ReactNode; className?: string }) {
+  if (typeof children !== "string") {
+    return <p className={`text-sm leading-relaxed whitespace-pre-line ${className}`}>{children}</p>;
+  }
+
+  const items = splitIntoItems(children);
+  if (items) {
+    return (
+      <ul className={`space-y-2 ${className}`}>
+        {items.map((item, i) => (
+          <li key={i} className="text-sm leading-relaxed flex gap-2.5">
+            <span className="text-muted select-none shrink-0">•</span>
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  // Plain prose: render existing newline-separated paragraphs with breathing room.
+  const paras = children.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  return (
+    <div className={`space-y-3 ${className}`}>
+      {paras.map((p, i) => (
+        <p key={i} className="text-sm leading-relaxed whitespace-pre-line">{p}</p>
+      ))}
+    </div>
+  );
+}
+
+function splitIntoItems(text: string): string[] | null {
+  const trimmed = text.trim();
+
+  // Bullet runs: "• a • b • c" (with or without leading bullet).
+  if (/[•·▪]/.test(trimmed)) {
+    const items = trimmed
+      .split(/\s*[•·▪]\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (items.length >= 2) return items;
+  }
+
+  // Inline numbering: "(1) a (2) b (3) c" or "1) a 2) b".
+  if (/(?:^|\s)\(?\d+[).]\s/.test(trimmed)) {
+    const items = trimmed
+      .split(/\s*\(?\d+[).]\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (items.length >= 2) return items;
+  }
+
+  return null;
 }
