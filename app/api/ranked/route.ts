@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { supabase, type Idea } from "@/lib/supabase";
-import { blendedRank, daysSince, engagementBonus } from "@/lib/ranking";
+import {
+  blendedRank,
+  crowdingPenalty,
+  daysSince,
+  engagementBonus,
+} from "@/lib/ranking";
+import { hasShape, shapeCounts, shapeKey } from "@/lib/idea-shape";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +49,12 @@ export async function GET() {
     }
   }
 
+  // Anti-monoculture crowding: an idea whose shape (buyer × mechanism) dominates
+  // the active pool is down-ranked so a genuinely different idea of similar merit
+  // surfaces above the pile. Counts span the whole active set, computed once.
+  const counts = shapeCounts(ideas);
+  const totalActive = ideas.length;
+
   const now = Date.now();
   const ranked = ideas
     .map((idea) => {
@@ -51,6 +63,9 @@ export async function GET() {
         notesLength: idea.user_notes?.length ?? 0,
         daysInStage: daysSince(idea.updated_at, now),
       };
+      const penalty = hasShape(idea)
+        ? crowdingPenalty(counts.get(shapeKey(idea)) ?? 0, totalActive)
+        : 0;
       return {
         idea,
         engagement: {
@@ -59,7 +74,8 @@ export async function GET() {
           days_in_stage: eng.daysInStage,
           bonus: engagementBonus(eng),
         },
-        rank: blendedRank(idea.score_overall, eng),
+        crowding_penalty: penalty,
+        rank: blendedRank(idea.score_overall, eng, penalty),
       };
     })
     .sort((a, b) => b.rank - a.rank);
