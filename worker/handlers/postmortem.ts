@@ -7,7 +7,13 @@ import {
   type ScoreComponents,
 } from "../../lib/supabase";
 import { generateStructured } from "../claude";
-import { blendedRank, daysSince } from "../../lib/ranking";
+import { blendedRank, crowdingPenalty, daysSince } from "../../lib/ranking";
+import {
+  hasShape,
+  shapeCounts,
+  shapeKey,
+  surfaceTupleKey,
+} from "../../lib/idea-shape";
 
 const KILL_WINDOW_DAYS = 14;
 const POOL_WINDOW_DAYS = 60;
@@ -15,6 +21,7 @@ const QA_PER_IDEA = 3;
 const QA_ANSWER_CHARS = 800;
 const NOTES_CHARS = 600;
 const TUPLE_MIN_COUNT = 3;
+const SHAPE_MIN_COUNT = 3;
 const SURVIVOR_LIST_LIMIT = 15;
 
 const PATTERN_MAX_CHARS = 220;
@@ -93,16 +100,6 @@ function ageDays(iso: string): number {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
 }
 
-function tagAxis(tags: string[] | null, prefix: string): string {
-  if (!tags) return "?";
-  const hit = tags.find((t) => t.toLowerCase().startsWith(`${prefix}:`));
-  return hit ? hit.slice(prefix.length + 1).toLowerCase() : "?";
-}
-
-function tupleKey(tags: string[] | null): string {
-  return `${tagAxis(tags, "domain")} × ${tagAxis(tags, "gtm")} × ${tagAxis(tags, "positioning")}`;
-}
-
 function trimChars(s: string | null | undefined, n: number): string {
   if (!s) return "";
   return s.length > n ? `${s.slice(0, n)}…` : s;
@@ -113,17 +110,27 @@ function buildPrompt(args: {
   dislikes: PatternRow[];
   likes: PatternRow[];
   qaByIdea: Map<number, QARow[]>;
+  saturatedShapes: { shape: string; count: number }[];
+  shapedPoolSize: number;
   saturatedTuples: { tuple: string; count: number }[];
   survivors: PoolIdea[];
 }): string {
-  const { killed, dislikes, likes, qaByIdea, saturatedTuples, survivors } =
-    args;
+  const {
+    killed,
+    dislikes,
+    likes,
+    qaByIdea,
+    saturatedShapes,
+    shapedPoolSize,
+    saturatedTuples,
+    survivors,
+  } = args;
 
   const killedBlock = killed.length
     ? killed
         .map((k) => {
           const vel = velocityBucket(k.created_at, k.killed_at);
-          const tuple = tupleKey(k.tags);
+          const tuple = surfaceTupleKey(k.tags);
           const notes = trimChars(k.user_notes, NOTES_CHARS);
           const compl = trimChars(k.competitor_complaints, NOTES_CHARS);
           const eff = trimChars(k.effort_breakdown, NOTES_CHARS);
@@ -174,6 +181,15 @@ function buildPrompt(args: {
     ? reasoningBlocks.join("\n\n")
     : "(no Q&A on killed ideas in window)";
 
+  const shapeBlock = saturatedShapes.length
+    ? saturatedShapes
+        .map(
+          (s) =>
+            `- ${s.shape} → ${s.count} of ${shapedPoolSize} classified ideas`,
+        )
+        .join("\n")
+    : "(no dominant shape — pool is varied on buyer × mechanism)";
+
   const saturatedBlock = saturatedTuples.length
     ? saturatedTuples
         .map(
@@ -187,7 +203,7 @@ function buildPrompt(args: {
     ? survivors
         .map(
           (s) =>
-            `- #${s.id} [${s.status}] (${tupleKey(s.tags)}) "${s.title}"`,
+            `- #${s.id} [${s.status}] (${surfaceTupleKey(s.tags)}) "${s.title}"`,
         )
         .join("\n")
     : "(none — nothing has been advanced past `new` recently)";
@@ -203,7 +219,10 @@ ${reasoningBlock}
 SURVIVORS (last ${POOL_WINDOW_DAYS}d, status advanced past \`new\` — these are the strongest positive signal in the system):
 ${survivorBlock}
 
-OVER-REPRESENTED ARCHETYPE TUPLES in last ${POOL_WINDOW_DAYS}d idea pool (domain × gtm × positioning, kills + survivors combined):
+DOMINANT SHAPES in last ${POOL_WINDOW_DAYS}d pool (buyer × mechanism — the COARSE archetype; this is where monoculture actually hides, because every idea can carry a unique domain/gtm/positioning while sharing one shape. A shape that is most of the classified pool is the #1 thing to break next batch):
+${shapeBlock}
+
+SURFACE TUPLES in last ${POOL_WINDOW_DAYS}d pool (domain × gtm × positioning — secondary; the generator already varies these, so they rarely flag real sameness):
 ${saturatedBlock}
 
 EXISTING DISLIKE PATTERNS (with age in days — old + unreinforced ones can be retired):
@@ -218,7 +237,7 @@ TASKS:
 3. Mine likes from SURVIVORS — what trait do the advanced ideas share that the killed ones lack? Emit them with pattern_type="like". Same phrasing rules as dislikes.
 4. Retire stale patterns: any pattern (like or dislike) that is >30 days old AND not reinforced by the recent killed/survivor activity above, put its ID in replace_pattern_ids WITHOUT a replacement in new_patterns. That deletes it.
 5. profile_summary: 2–3 sentences in second person ("You prefer…", "You avoid…"). Reads as a coherent founder profile, not a bullet list.
-6. saturation_notes: 1–3 short sentences naming archetypes or tuples the generator should COOL OFF on for the next batch. Examples: "You've seen 5 AI-copilot-for-consultants ideas in the last month — skip that combination next batch." or "(b2b × content-marketing × tool) is saturated; rotate gtm." Leave empty string ("") if nothing is obviously over-represented.
+6. saturation_notes: 1–3 short sentences steering the next batch. When a DOMINANT SHAPE above is most of the pool, this MUST do BOTH: (a) name the over-represented (buyer × mechanism) shape to cap — e.g. "solo-operator × outbound-sms is 12 of 15 recent ideas; cap it at 2 next batch"; and (b) give a POSITIVE steer naming a concretely DIFFERENT mechanism or buyer to explore — e.g. "force ≥2 ideas on a different mechanism (artifact-generation, calculator, one-time-template) or a different buyer (small local teams, not solo operators)." Negative steering alone has let the pool converge before, so never stop at "avoid X" — always name what to try instead. Leave empty string ("") only when the pool is genuinely varied on buyer × mechanism.
 
 Phrasing rules for new_patterns:
 - Declarative noun-phrases. "Physical inventory or fulfillment-dependent businesses" — not "Avoid physical inventory".
@@ -254,11 +273,12 @@ const DIGEST_STATUSES = [
 async function computeDecisionDigest(): Promise<DecisionDigest> {
   const { data } = await supabase
     .from("ideas")
-    .select("id, title, score_overall, scores, user_notes, updated_at")
+    .select("id, title, tags, score_overall, scores, user_notes, updated_at")
     .in("status", DIGEST_STATUSES);
   const ideas = (data ?? []) as Array<{
     id: number;
     title: string;
+    tags: string[] | null;
     score_overall: number | null;
     scores: ScoreComponents | null;
     user_notes: string | null;
@@ -277,15 +297,24 @@ async function computeDecisionDigest(): Promise<DecisionDigest> {
     }
   }
 
+  // Same anti-monoculture crowding the Shortlist uses: a finalist from an
+  // over-represented shape is down-ranked so a distinct idea of similar merit can
+  // take the "commit a week to this" slot.
+  const counts = shapeCounts(ideas);
+  const totalActive = ideas.length;
   const now = Date.now();
   const finalists = ideas
     .map((i) => ({
       i,
-      rank: blendedRank(i.score_overall, {
-        qaCount: qaCounts.get(i.id) ?? 0,
-        notesLength: i.user_notes?.length ?? 0,
-        daysInStage: daysSince(i.updated_at, now),
-      }),
+      rank: blendedRank(
+        i.score_overall,
+        {
+          qaCount: qaCounts.get(i.id) ?? 0,
+          notesLength: i.user_notes?.length ?? 0,
+          daysInStage: daysSince(i.updated_at, now),
+        },
+        hasShape(i) ? crowdingPenalty(counts.get(shapeKey(i)) ?? 0, totalActive) : 0,
+      ),
     }))
     .sort((a, b) => b.rank - a.rank)
     .slice(0, 3)
@@ -354,7 +383,7 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
 
   const tupleCounts = new Map<string, number>();
   for (const p of pool) {
-    const k = tupleKey(p.tags);
+    const k = surfaceTupleKey(p.tags);
     if (k.includes("?")) continue;
     tupleCounts.set(k, (tupleCounts.get(k) ?? 0) + 1);
   }
@@ -363,6 +392,17 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8)
     .map(([tuple, count]) => ({ tuple, count }));
+
+  // The signal that actually catches monoculture: count the coarse (buyer ×
+  // mechanism) shape. Ideas without both axes tagged are excluded, not bucketed
+  // into a bogus "? × ?" archetype.
+  const shapeCntMap = shapeCounts(pool);
+  const shapedPoolSize = pool.filter((p) => hasShape(p)).length;
+  const saturatedShapes = Array.from(shapeCntMap.entries())
+    .filter(([, n]) => n >= SHAPE_MIN_COUNT)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([shape, count]) => ({ shape, count }));
 
   const survivors = pool
     .filter((p) => p.status !== "new" && p.status !== "killed")
@@ -393,6 +433,8 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
       dislikes,
       likes,
       qaByIdea,
+      saturatedShapes,
+      shapedPoolSize,
       saturatedTuples,
       survivors,
     }),
@@ -455,6 +497,7 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
     pool_count: pool.length,
     added: addedSnapshot,
     retired: retiredSnapshot,
+    saturated_shapes: saturatedShapes,
     saturated_tuples: saturatedTuples,
     saturation_notes: object.saturation_notes,
   };
@@ -476,7 +519,7 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
   if (profErr) throw new Error(`update profile: ${profErr.message}`);
 
   return {
-    summary: `Clustered ${killed.length} kill(s) + ${pool.length}-idea pool into ${newDislikes} dislike(s), ${newLikes} like(s); retired ${toDelete.length}; ${saturatedTuples.length} saturated tuple(s).`,
+    summary: `Clustered ${killed.length} kill(s) + ${pool.length}-idea pool into ${newDislikes} dislike(s), ${newLikes} like(s); retired ${toDelete.length}; ${saturatedShapes.length} dominant shape(s), ${saturatedTuples.length} saturated tuple(s).`,
     cost,
   };
 }

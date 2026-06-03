@@ -23,7 +23,10 @@ const GeneratedIdeaSchema = z.object({
   why_it_works: z.array(InsightPointSchema).min(3).max(6),
   devils_advocate: z.array(InsightPointSchema).min(3).max(6),
   income_bracket: z.enum(["lifestyle", "business"]),
-  tags: z.array(z.string()).min(3).max(10),
+  // 5 structured axes (domain/gtm/positioning/mechanism/buyer) + 1-3 free +
+  // optional exploration:true. Headroom over the strict count so an over-eager
+  // tagger doesn't get the whole batch rejected (this call has no maxRetries).
+  tags: z.array(z.string()).min(3).max(14),
 });
 
 const GeneratorSchema = z.object({
@@ -131,7 +134,7 @@ ${profileSummary ?? "(no profile yet — first run)"}
 FOUNDER ADVANTAGES (unfair advantages — bias ideas toward what THIS person can uniquely build and put in front of customers without paid ads):
 ${formatFounderProfile(founderProfile)}
 
-COOL-OFF / SATURATED ARCHETYPES (post-mortem flagged these as over-represented in the recent pool — actively avoid these shapes this batch, even if no dislike pattern matches):
+COOL-OFF / SATURATED ARCHETYPES (the post-mortem names the over-represented (buyer × mechanism) shape to CAP and a concretely different mechanism/buyer to EXPLORE — honor both; this is the steering for requirements 7 & 8 below):
 ${saturationBlock}
 
 RECENT IDEAS (last 60 days — do not duplicate):
@@ -154,13 +157,21 @@ ${formatExternalSignal(externalSignal)}
 
 REQUIREMENTS:
 1. Generate exactly 5 ideas.
-2. Each idea picks a DIFFERENT combination of (domain × gtm_style × positioning). No two ideas can share all three. Include the tuple in tags, e.g. ["b2b", "content-marketing", "consultant-tool", ...].
+2. Tag every idea with the FULL structured axis set so the pipeline can track diversity. Use these exact lowercase-kebab prefixes, one value each:
+   - domain:<vertical>          e.g. domain:pet-grooming
+   - gtm:<channel>              e.g. gtm:facebook-group-organic
+   - positioning:<angle>        e.g. positioning:rebooking-automation
+   - mechanism:<how-it-works>   HOW the product delivers value. Pick the closest: outbound-sms, outbound-email, artifact-generation, calculator, intake-form, web-widget, browser-extension, scheduling, payment-link, one-time-template, marketplace-lite. Coin a new kebab value only if none genuinely fit.
+   - buyer:<who-pays>           Pick the closest: solo-operator, small-team, local-shop, prosumer, creator, agency-owner.
+   Then add 1–3 free descriptive tags. No two ideas may share the same (domain × gtm × positioning) — but that is the floor, not the goal (see 7 & 8).
 3. Alternate income_bracket. The most recent idea was "${nextBracket === "business" ? "lifestyle" : nextBracket === "lifestyle" ? "business" : "(none)"}" — bias this batch toward "${nextBracket}" but include at least one of the other bracket.
 4. Realistic month-12 MRR targets:
    - lifestyle bracket: $500–$2,000/mo solo side-project income
    - business bracket: $3,000–$8,000/mo as a real solo business
 5. why_it_works and devils_advocate are EACH 3–6 short bullets. AT MOST ONE bullet per array is marked important=true (the single most-decisive claim). No "however"/"additionally" transitions — each bullet stands alone.
 6. Where the RECENT FOUNDER REASONING above hints at angles the founder cares about (e.g. they keep interrogating distribution, or asking about a specific customer segment), let that inform — but never force-fit — at least one of the five ideas.
+7. MECHANISM DIVERSITY — the pipeline has collapsed before by shipping the same mechanism with a different vertical noun (a run of "solo-operator × outbound-sms" tools that were one idea wearing 15 costumes). So the 5 ideas MUST span at least 3 distinct mechanism: values, and AT MOST 2 may be outbound-message automation (mechanism: outbound-sms or outbound-email). Swapping the domain noun does NOT count as a different idea — the mechanism and buyer must actually differ.
+8. EXPLORATION SLOTS — AT LEAST 2 of the 5 must deliberately break the dominant shape named in COOL-OFF / SATURATED ARCHETYPES above: a different (buyer × mechanism) pairing than the saturated one, even at higher risk of being killed. Tag each with exploration:true. Their job is to widen the search, not to be safe.
 
 HARD EXCLUSIONS (do not generate any of these):
 - Physical inventory or fulfillment
@@ -181,7 +192,7 @@ Output shape (JSON):
       "why_it_works": [{"text": "...", "important": false}, ...],
       "devils_advocate": [{"text": "...", "important": false}, ...],
       "income_bracket": "lifestyle" | "business",
-      "tags": ["domain:<x>", "gtm:<y>", "positioning:<z>", ...]
+      "tags": ["domain:<x>", "gtm:<y>", "positioning:<z>", "mechanism:<m>", "buyer:<b>", ...]  // plus "exploration:true" on the ≥2 exploration slots
     },
     ... 5 total
   ]
