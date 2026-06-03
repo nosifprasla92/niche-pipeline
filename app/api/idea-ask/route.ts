@@ -15,8 +15,10 @@ export const maxDuration = 300;
 // handler short-circuits with a clear 501 when VERCEL is set, instead of
 // leaking the SDK's cryptic "Native CLI binary for linux-x64 not found" error.
 // Opus is free on the Max plan, so the reasoning partner runs the strongest model.
-const MODEL = "opus";
-const THINKING_BUDGET_TOKENS = 4000;
+// Pinned to Opus 4.8 at max-effort thinking like the rest of the pipeline; the
+// larger budget trades some interactive latency for deeper reasoning.
+const MODEL = "claude-opus-4-8";
+const THINKING_BUDGET_TOKENS = 32_000;
 const PER_IDEA_DAILY_CAP = 5;
 // How many prior turns (each = one Q + one A) to include as context on a
 // follow-up. Keeps the dialogue coherent without unbounded prompt growth.

@@ -5,7 +5,7 @@ import {
   type HandlerResult,
   type RoutineRun,
 } from "../../lib/supabase";
-import { generateStructured } from "../claude";
+import { DEFAULT_MODEL, generateStructured } from "../claude";
 import { formatFounderProfile } from "../scoring";
 
 // Weekly (or on-demand) web scan for fresh, emerging problems the founder could
@@ -69,7 +69,7 @@ export async function handleTrendscan(_run: RoutineRun): Promise<HandlerResult> 
   const { value, cost } = await generateStructured({
     prompt: buildPrompt(founderProfile, summary, likes),
     schema: TrendScanSchema,
-    model: "sonnet",
+    model: DEFAULT_MODEL,
     allowedTools: ["WebSearch"],
     maxTurns: 6,
     timeoutMs: 10 * 60_000,

@@ -7,7 +7,7 @@ import {
   type ResearchSource,
   type RoutineRun,
 } from "../../lib/supabase";
-import { generateStructured } from "../claude";
+import { DEFAULT_MODEL, generateStructured } from "../claude";
 import { getFounderProfile, scoreIdeas } from "../scoring";
 import { addCost } from "../cost";
 
@@ -208,7 +208,7 @@ export async function handleValidator(run: RoutineRun): Promise<HandlerResult> {
   const { value: out, cost } = await generateStructured({
     prompt: buildPrompt(idea, qa, sources),
     schema: ValidatorSchema,
-    model: "opus",
+    model: DEFAULT_MODEL,
   });
 
   const nowIso = new Date().toISOString();

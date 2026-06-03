@@ -7,7 +7,12 @@ import { checkSpendAllowed } from "@/lib/spend-guard";
 
 export const maxDuration = 300;
 
-const MODEL = "anthropic/claude-haiku-4-5";
+// Pipeline-wide standard: Opus 4.8 at max-effort thinking. NOTE: unlike the
+// worker stages (Max-plan, free), this route bills the AI Gateway — Opus +
+// extended thinking is materially pricier per ingest than the old Haiku. Kept
+// safe by checkSpendAllowed + INGEST_DAILY_CAP below.
+const MODEL = "anthropic/claude-opus-4-8";
+const THINKING_BUDGET_TOKENS = 32_000;
 const HTML_TEXT_CAP = 80_000;
 // Defense-in-depth behind the password gate: bound successful ingests/day so a
 // leaked password or an accidental loop can't run up the AI Gateway bill. This
@@ -182,6 +187,11 @@ async function POST(req: NextRequest) {
       model: MODEL,
       schema: Distillation,
       messages: [{ role: "user", content }],
+      providerOptions: {
+        anthropic: {
+          thinking: { type: "enabled", budgetTokens: THINKING_BUDGET_TOKENS },
+        },
+      },
     });
 
     const tagSet = new Set<string>();

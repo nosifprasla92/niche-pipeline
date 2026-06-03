@@ -8,7 +8,7 @@ import {
   type IncomeBracket,
   type RoutineRun,
 } from "../../lib/supabase";
-import { generateStructured } from "../claude";
+import { DEFAULT_MODEL, generateStructured } from "../claude";
 import { formatFounderProfile, scoreIdeas, type ScoreableIdea } from "../scoring";
 import { addCost } from "../cost";
 
@@ -286,7 +286,7 @@ export async function handleGenerator(_run: RoutineRun): Promise<HandlerResult> 
       externalSignal,
     }),
     schema: GeneratorSchema,
-    model: "opus",
+    model: DEFAULT_MODEL,
   });
 
   const rows = out.ideas.map((i) => ({

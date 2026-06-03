@@ -6,7 +6,7 @@ import {
   type Idea,
   type RoutineRun,
 } from "../../lib/supabase";
-import { generateStructured } from "../claude";
+import { DEFAULT_MODEL, generateStructured } from "../claude";
 import { getFounderProfile, scoreIdeas } from "../scoring";
 import { addCost } from "../cost";
 
@@ -105,7 +105,7 @@ export async function handleResearcher(run: RoutineRun): Promise<HandlerResult> 
   const { value: out, cost } = await generateStructured({
     prompt: buildPrompt(idea, dislikes),
     schema: ResearchSchema,
-    model: "opus",
+    model: DEFAULT_MODEL,
   });
 
   const nowIso = new Date().toISOString();

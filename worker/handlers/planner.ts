@@ -8,7 +8,7 @@ import {
   type ResearchSource,
   type RoutineRun,
 } from "../../lib/supabase";
-import { generateStructured } from "../claude";
+import { DEFAULT_MODEL, generateStructured } from "../claude";
 
 const BRACKET_MRR_CEILING = {
   lifestyle: 4000,
@@ -267,7 +267,7 @@ export async function handlePlanner(run: RoutineRun): Promise<HandlerResult> {
   const { value: out, cost } = await generateStructured({
     prompt: buildPrompt(idea, dislikes, qa, sources),
     schema: PlannerSchema,
-    model: "sonnet",
+    model: DEFAULT_MODEL,
     maxRetries: 2,
   });
 

@@ -7,7 +7,7 @@ import {
   type InsightPoint,
 } from "../lib/supabase";
 import { scoreOverall } from "../lib/ranking";
-import { generateStructured } from "./claude";
+import { DEFAULT_MODEL, generateStructured } from "./claude";
 
 // Shared "Balanced" scoring rubric. Runs on the worker via the Max plan (free) —
 // called by the generator (score the 5 new ideas), researcher + validator
@@ -18,7 +18,7 @@ import { generateStructured } from "./claude";
 // lib/ranking.ts from the model's 1-10 component judgements; the model does NOT
 // pick the composite, so the weighting stays in our control, not the prompt's.
 
-export const SCORE_MODEL = "sonnet";
+export const SCORE_MODEL = DEFAULT_MODEL;
 
 /** Minimum shape scoreIdeas needs. Handlers pass whatever context they have;
  * richer fields (research/validation) sharpen the score but are all optional. */

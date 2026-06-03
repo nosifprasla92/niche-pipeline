@@ -14,9 +14,12 @@ import type { CostPayload } from "../lib/supabase";
 export type GenerateOptions<S extends ZodType> = {
   prompt: string;
   schema: S;
-  /** "sonnet" | "opus" | "haiku" or a full model ID. Defaults to "sonnet". */
+  /** "sonnet" | "opus" | "haiku" or a full model ID. Defaults to DEFAULT_MODEL. */
   model?: string;
   systemPrompt?: string;
+  /** Extended-thinking config. Defaults to MAX_EFFORT_THINKING when omitted —
+   *  every structured call thinks at max effort unless a caller opts out. */
+  thinking?: ThinkingConfig;
   /** How many parse retries on top of the first attempt. Default 1 (2 total). */
   maxRetries?: number;
   /** Tools the SDK may call before producing the final JSON. Default `[]` (pure
@@ -66,7 +69,23 @@ type ThinkingConfig =
   | { type: "enabled"; budgetTokens: number }
   | { type: "disabled" };
 
-export const DEFAULT_TIMEOUT_MS = 8 * 60_000;
+/** Project-wide default model. Every pipeline process (generator, researcher,
+ *  validator, planner, postmortem, trendscan, scoring, Q&A) runs on this unless
+ *  a caller overrides. Explicit full ID so it pins to Opus 4.8, not whatever
+ *  the "opus" alias resolves to later. */
+export const DEFAULT_MODEL = "claude-opus-4-8";
+
+/** "Max effort" extended-thinking budget applied by default to every call.
+ *  Large reasoning budget for the highest-quality output; tune here to dial the
+ *  whole pipeline's effort up or down in one place. */
+export const MAX_EFFORT_THINKING: ThinkingConfig = {
+  type: "enabled",
+  budgetTokens: 32_000,
+};
+
+// 15 min — headroom for Opus 4.8 running max-effort thinking on the heavy
+// planner/generator schemas. Bump if real (non-hung) runs trip claude.timeout.
+export const DEFAULT_TIMEOUT_MS = 15 * 60_000;
 
 /**
  * Result returned by `generateStructured`. `value` is the Zod-parsed object
@@ -180,7 +199,7 @@ async function runQuery(
     for await (const msg of query({
       prompt,
       options: {
-        model: opts.model ?? "sonnet",
+        model: opts.model ?? DEFAULT_MODEL,
         systemPrompt: opts.systemPrompt
           ? { type: "preset", preset: "claude_code", append: opts.systemPrompt }
           : undefined,
@@ -192,7 +211,9 @@ async function runQuery(
         settingSources: [],
         permissionMode: "bypassPermissions",
         abortController,
-        thinking: opts.thinking,
+        // Max-effort thinking by default; callers may pass their own budget
+        // (or { type: "disabled" }) to opt out.
+        thinking: opts.thinking ?? MAX_EFFORT_THINKING,
       },
     })) {
       if (msg.type === "result") {

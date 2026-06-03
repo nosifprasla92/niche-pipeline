@@ -6,7 +6,7 @@ import {
   type RoutineRun,
   type ScoreComponents,
 } from "../../lib/supabase";
-import { generateStructured } from "../claude";
+import { DEFAULT_MODEL, generateStructured } from "../claude";
 import { blendedRank, crowdingPenalty, daysSince } from "../../lib/ranking";
 import {
   hasShape,
@@ -439,7 +439,7 @@ export async function handlePostmortem(_run: RoutineRun): Promise<HandlerResult>
       survivors,
     }),
     schema: PostmortemSchema,
-    model: "sonnet",
+    model: DEFAULT_MODEL,
     maxRetries: 2,
   });
 
